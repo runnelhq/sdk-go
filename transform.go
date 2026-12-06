@@ -347,37 +347,56 @@ func decodeRow(raw json.RawMessage, fields Fields) ([]any, error) {
 		return nil, err
 	}
 	for i, v := range row {
-		typ := ""
-		if i < len(fields) {
-			typ = fields[i].Type
+		if i >= len(fields) {
+			row[i] = decodeValue(v, "")
+			continue
 		}
-		switch x := v.(type) {
-		case json.Number:
-			if typ == TypeFloat {
-				row[i], _ = x.Float64()
-			} else if n, err := x.Int64(); err == nil {
-				row[i] = n
-			} else {
-				row[i], _ = x.Float64()
-			}
-		case string:
-			switch typ {
-			case TypeDatetime:
-				t, err := time.Parse(time.RFC3339Nano, x)
-				if err != nil {
-					return nil, fmt.Errorf("field %q: %q is not a date and time (RFC 3339)", fields[i].Name, x)
-				}
-				row[i] = t
-			case TypeBinary:
-				b, err := base64.StdEncoding.DecodeString(x)
-				if err != nil {
-					return nil, fmt.Errorf("field %q: the value is not Base64", fields[i].Name)
-				}
-				row[i] = b
-			}
+		var err error
+		if row[i], err = decodeTyped(v, fields[i]); err != nil {
+			return nil, err
 		}
 	}
 	return row, nil
+}
+
+// decodeValue decodes a number by the type of its field (int64 if whole, unless float);
+// other values stay as they are.
+func decodeValue(v any, typ string) any {
+	x, ok := v.(json.Number)
+	if !ok {
+		return v
+	}
+	if typ != TypeFloat {
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+	}
+	f, _ := x.Float64()
+	return f
+}
+
+// decodeTyped decodes a value of a field: numbers as decodeValue, datetime as time.Time
+// and binary as []byte.
+func decodeTyped(v any, f Field) (any, error) {
+	x, ok := v.(string)
+	if !ok {
+		return decodeValue(v, f.Type), nil
+	}
+	switch f.Type {
+	case TypeDatetime:
+		t, err := time.Parse(time.RFC3339Nano, x)
+		if err != nil {
+			return nil, fmt.Errorf("field %q: %q is not a date and time (RFC 3339)", f.Name, x)
+		}
+		return t, nil
+	case TypeBinary:
+		b, err := base64.StdEncoding.DecodeString(x)
+		if err != nil {
+			return nil, fmt.Errorf("field %q: the value is not Base64", f.Name)
+		}
+		return b, nil
+	}
+	return v, nil // already boxed: no new allocation
 }
 
 // Emit writes rows with the given fields to a target: ToMain, ToError or the id of a transform

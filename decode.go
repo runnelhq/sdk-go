@@ -37,25 +37,7 @@ func coerce(s *ConfigSchema, v any) any {
 	}
 	switch val := v.(type) {
 	case string:
-		if s.Format == FormatConnection {
-			// transform.init sends connections by name only.
-			return map[string]any{"name": val}
-		}
-		text := strings.TrimSpace(val)
-		switch s.Type {
-		case "integer":
-			if n, err := strconv.ParseInt(text, 10, 64); err == nil {
-				return n
-			}
-		case "number":
-			if n, err := strconv.ParseFloat(text, 64); err == nil {
-				return n
-			}
-		case "boolean":
-			if b, err := strconv.ParseBool(text); err == nil {
-				return b
-			}
-		}
+		return coerceText(s, val)
 	case map[string]any:
 		if s.Format == FormatConnection {
 			return val // a resolved connection: its fields belong to the connection type
@@ -73,6 +55,30 @@ func coerce(s *ConfigSchema, v any) any {
 		}
 	}
 	return v
+}
+
+// coerceText converts a text to the type of its schema where it can; otherwise it stays.
+func coerceText(s *ConfigSchema, val string) any {
+	if s.Format == FormatConnection {
+		// transform.init sends connections by name only.
+		return map[string]any{"name": val}
+	}
+	text := strings.TrimSpace(val)
+	switch s.Type {
+	case "integer":
+		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+			return n
+		}
+	case "number":
+		if n, err := strconv.ParseFloat(text, 64); err == nil {
+			return n
+		}
+	case "boolean":
+		if b, err := strconv.ParseBool(text); err == nil {
+			return b
+		}
+	}
+	return val
 }
 
 // decodeLenient is decode for transform.init, where values may still be ${…}: a field
