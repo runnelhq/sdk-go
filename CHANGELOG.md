@@ -1,5 +1,11 @@
 # Änderungen
 
+## Unveröffentlicht
+
+- Beispiel `hello`: `plugin.yaml` nennt mit `requires: ">=1.0"` die älteste Version von Runnel (S88); das README
+  erklärt das Feld. Am SDK selbst ändert sich nichts.
+- Test des Beispiels gegen Runnel: `core.generate-rows` mit `count` und `numberField` (umbenannt in Runnel R5b).
+
 ## v0.3.0 (2026-11-26)
 
 - **Neu:** `Reference` in `Action` und `Transform` (`Outputs`, `Records`, `Errors`, `Limits`) beschreibt Ergebnis,

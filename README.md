@@ -55,6 +55,21 @@ runnel plugins trust D:/flows
 runnel plugins D:/flows
 ```
 
+`plugin.yaml` des Beispiels nennt mit `requires` die älteste Version von Runnel, mit der das Plugin läuft:
+
+```yaml
+name: hello
+version: 1.0.0              # wie in runnel.New
+requires: ">=1.0"           # älteste Version von Runnel
+```
+
+Eine ältere Version von Runnel lädt das Plugin nicht und meldet das an der Zeile (`plugin "hello" needs Runnel 1.0.0 or
+newer`), statt später an unbekannten Feldern oder Methoden zu scheitern. Erlaubt sind `">=MAJOR.MINOR"` und
+`">=MAJOR.MINOR.PATCH"` in Anführungszeichen; ein Release Candidate zählt als seine Version, ein Build von Runnel ohne
+Version (`dev`) warnt nur. Das Feld kennt Runnel ab S88 (1.0); ältere Versionen lehnen es als unbekanntes Feld ab.
+Höher setzen, sobald das Plugin etwas braucht, das erst eine neuere Version von Runnel kann. Details:
+[PLUGINS.md](https://github.com/runnelhq/runnel/blob/main/docs/dev/PLUGINS.md).
+
 Im Workflow steht das Ergebnis unter `results.<id>.output`:
 
 ```yaml
