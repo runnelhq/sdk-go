@@ -178,18 +178,8 @@ func schemaOfStruct(t reflect.Type, path string, seen []reflect.Type) (*ConfigSc
 		if f.options.err != nil {
 			return nil, fmt.Errorf("%s: %w", describePath(fieldPath), f.options.err)
 		}
-		var fs *ConfigSchema
-		if len(f.options.connection) > 0 {
-			// The file names the connection; the plugin receives it resolved.
-			fs = &ConfigSchema{Type: "string"}
-		} else {
-			var err error
-			if fs, err = schemaOf(f.typ, fieldPath, seen); err != nil {
-				return nil, err
-			}
-		}
-		fs.Description = f.doc
-		if err := applyOptions(fs, f.options, fieldPath); err != nil {
+		fs, err := fieldSchema(f, fieldPath, seen)
+		if err != nil {
 			return nil, err
 		}
 		if _, dup := s.Properties.Lookup(f.name); dup {
@@ -200,14 +190,38 @@ func schemaOfStruct(t reflect.Type, path string, seen []reflect.Type) (*ConfigSc
 			s.Required = append(s.Required, f.name)
 		}
 	}
-	for _, p := range s.Properties {
+	if err := checkOnly(s.Properties, path); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// fieldSchema returns the schema of a field of a struct with its description and options.
+func fieldSchema(f field, path string, seen []reflect.Type) (*ConfigSchema, error) {
+	fs := &ConfigSchema{Type: "string"} // a connection: the file names it, the plugin receives it resolved
+	if len(f.options.connection) == 0 {
+		var err error
+		if fs, err = schemaOf(f.typ, path, seen); err != nil {
+			return nil, err
+		}
+	}
+	fs.Description = f.doc
+	if err := applyOptions(fs, f.options, path); err != nil {
+		return nil, err
+	}
+	return fs, nil
+}
+
+// checkOnly checks that only= of each field names another field of the struct.
+func checkOnly(props Properties, path string) error {
+	for _, p := range props {
 		for sibling := range p.Schema.Only {
-			if _, ok := s.Properties.Lookup(sibling); !ok || sibling == p.Name {
-				return nil, fmt.Errorf("%s: only= names %q, which is not another field", describePath(joinPath(path, p.Name)), sibling)
+			if _, ok := props.Lookup(sibling); !ok || sibling == p.Name {
+				return fmt.Errorf("%s: only= names %q, which is not another field", describePath(joinPath(path, p.Name)), sibling)
 			}
 		}
 	}
-	return s, nil
+	return nil
 }
 
 func applyOptions(s *ConfigSchema, o fieldOptions, path string) error {
@@ -222,25 +236,37 @@ func applyOptions(s *ConfigSchema, o fieldOptions, path string) error {
 			s.Only[field] = append(s.Only[field], v)
 		}
 	}
+	if err := applyFormat(s, o, path); err != nil {
+		return err
+	}
+	return applyValues(s, o, path)
+}
+
+// applyFormat sets format= and connection= on a text, a list of texts or a mapping of texts.
+func applyFormat(s *ConfigSchema, o fieldOptions, path string) error {
 	if len(o.connection) > 0 {
 		if o.format != "" && o.format != FormatConnection {
 			return fmt.Errorf("%s: connection= does not go with another format", describePath(path))
 		}
 		s.Connection, o.format = o.connection, FormatConnection
 	}
-	if o.format != "" {
-		switch {
-		case s.Type == "string":
-			s.Format = o.format
-		case s.Type == "array" && s.Items != nil && s.Items.Type == "string":
-			s.Items.Format = o.format
-		case s.Type == "object" && isTextMap(s.AdditionalProperties):
-			s.Format = o.format
-			s.AdditionalProperties.(*ConfigSchema).Format = o.format
-		default:
-			return fmt.Errorf("%s: format is only allowed for strings, lists of strings and mappings of strings", describePath(path))
-		}
+	switch {
+	case o.format == "":
+	case s.Type == "string":
+		s.Format = o.format
+	case s.Type == "array" && s.Items != nil && s.Items.Type == "string":
+		s.Items.Format = o.format
+	case s.Type == "object" && isTextMap(s.AdditionalProperties):
+		s.Format = o.format
+		s.AdditionalProperties.(*ConfigSchema).Format = o.format
+	default:
+		return fmt.Errorf("%s: format is only allowed for strings, lists of strings and mappings of strings", describePath(path))
 	}
+	return nil
+}
+
+// applyValues sets default=, example= and enum= in the type of the schema.
+func applyValues(s *ConfigSchema, o fieldOptions, path string) error {
 	if o.defaultValue != nil {
 		v, err := parseValue(s.Type, *o.defaultValue)
 		if err != nil {

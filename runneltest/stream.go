@@ -120,41 +120,11 @@ func (c *Client) RunTransform(typ string, config any, batches ...runnel.Batch) (
 		delete(c.streams, id)
 		c.mu.Unlock()
 	}()
-	raw, err := c.Call("transform.open", map[string]any{"stream": id, "type": typ, "config": config,
-		"context": map[string]any{"runId": "01TESTRUN", "transformId": "test", "projectDir": "."}, "emitWindow": EmitWindow})
-	if err != nil {
+	if err := c.openStream(id, typ, config, st); err != nil {
 		return StreamResult{}, err
 	}
-	var open struct {
-		Window int `json:"window"`
-	}
-	if err := json.Unmarshal(raw, &open); err != nil || open.Window < 1 || open.Window > 64 {
-		return StreamResult{}, fmt.Errorf("transform.open answered window %d (1 to 64)", open.Window)
-	}
-	for range open.Window {
-		st.window <- struct{}{}
-	}
 	sendErr := make(chan error, 1)
-	go func() {
-		var last runnel.Fields
-		for _, b := range batches {
-			select {
-			case <-st.window:
-			case <-time.After(Timeout):
-				sendErr <- errors.New("the plugin grants no credits for batches ($/ack)")
-				return
-			}
-			msg := map[string]any{"stream": id, "rows": b.Rows}
-			if !slices.Equal(b.Fields, last) {
-				msg["fields"], last = b.Fields, b.Fields
-			}
-			if err := c.write(map[string]any{"jsonrpc": "2.0", "method": "transform.batch", "params": msg}); err != nil {
-				sendErr <- err
-				return
-			}
-		}
-		sendErr <- c.write(map[string]any{"jsonrpc": "2.0", "method": "transform.end", "params": map[string]any{"stream": id}})
-	}()
+	go func() { sendErr <- c.sendBatches(id, st, batches) }()
 	var res StreamResult
 	var fields runnel.Fields
 	timeout := time.NewTimer(Timeout)
@@ -166,20 +136,12 @@ func (c *Client) RunTransform(typ string, config any, batches ...runnel.Batch) (
 				res.Error = m.err
 				return res, nil
 			}
-			st.pending++
-			if st.pending > EmitWindow {
-				c.t.Errorf("stream %d: more transform.emit than credits", id)
-			}
 			if m.fields {
 				fields = m.e.Fields
 			}
-			if fields == nil {
-				c.t.Errorf("stream %d: transform.emit without fields", id)
-			}
 			m.e.Fields = fields
 			res.Emits = append(res.Emits, m.e)
-			st.pending--
-			if err := c.write(map[string]any{"jsonrpc": "2.0", "method": "$/ack", "params": map[string]any{"stream": id, "batches": 1}}); err != nil {
+			if err := c.takeEmit(id, st, m); err != nil {
 				return res, err
 			}
 		case err := <-sendErr:
@@ -192,6 +154,58 @@ func (c *Client) RunTransform(typ string, config any, batches ...runnel.Batch) (
 			return res, fmt.Errorf("stream %d: no transform.closed within %s", id, Timeout)
 		}
 	}
+}
+
+// openStream sends transform.open and takes the credits for batches from the answer.
+func (c *Client) openStream(id int64, typ string, config any, st *clientStream) error {
+	raw, err := c.Call("transform.open", map[string]any{"stream": id, "type": typ, "config": config,
+		"context": map[string]any{"runId": "01TESTRUN", "transformId": "test", "projectDir": "."}, "emitWindow": EmitWindow})
+	if err != nil {
+		return err
+	}
+	var open struct {
+		Window int `json:"window"`
+	}
+	if err := json.Unmarshal(raw, &open); err != nil || open.Window < 1 || open.Window > 64 {
+		return fmt.Errorf("transform.open answered window %d (1 to 64)", open.Window)
+	}
+	for range open.Window {
+		st.window <- struct{}{}
+	}
+	return nil
+}
+
+// sendBatches sends the batches as the plugin grants credits, then transform.end.
+func (c *Client) sendBatches(id int64, st *clientStream, batches []runnel.Batch) error {
+	var last runnel.Fields
+	for _, b := range batches {
+		select {
+		case <-st.window:
+		case <-time.After(Timeout):
+			return errors.New("the plugin grants no credits for batches ($/ack)")
+		}
+		msg := map[string]any{"stream": id, "rows": b.Rows}
+		if !slices.Equal(b.Fields, last) {
+			msg["fields"], last = b.Fields, b.Fields
+		}
+		if err := c.write(map[string]any{"jsonrpc": "2.0", "method": "transform.batch", "params": msg}); err != nil {
+			return err
+		}
+	}
+	return c.write(map[string]any{"jsonrpc": "2.0", "method": "transform.end", "params": map[string]any{"stream": id}})
+}
+
+// takeEmit checks an emit against the credits and the fields and acknowledges it.
+func (c *Client) takeEmit(id int64, st *clientStream, m emitMsg) error {
+	st.pending++
+	if st.pending > EmitWindow {
+		c.t.Errorf("stream %d: more transform.emit than credits", id)
+	}
+	if m.e.Fields == nil {
+		c.t.Errorf("stream %d: transform.emit without fields", id)
+	}
+	st.pending--
+	return c.write(map[string]any{"jsonrpc": "2.0", "method": "$/ack", "params": map[string]any{"stream": id, "batches": 1}})
 }
 
 // Init calls transform.init with the configuration (as Runnel sends it for checks) and

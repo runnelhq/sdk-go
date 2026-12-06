@@ -71,13 +71,19 @@ func checkReference(t testing.TB, kind, typ string, ref runnel.Reference, schema
 	for _, l := range ref.Limits {
 		sentence("Limits", l)
 	}
+	checkOutputs(kind, ref.Outputs, schema, fail)
+}
+
+// checkOutputs checks the outputs of a reference: no name twice, known types, one phrase
+// each, actions named by path and every <field> a field of the configuration.
+func checkOutputs(kind string, outputs []runnel.OutputField, schema map[string]any, fail func(format string, args ...any)) {
 	types := runnel.OutputTypes()
 	if kind == "transform" {
 		types = []string{runnel.TypeString, runnel.TypeInt, runnel.TypeFloat, runnel.TypeDecimal, runnel.TypeBool,
 			runnel.TypeDate, runnel.TypeDatetime, runnel.TypeBinary, runnel.TypeJSON, "any"}
 	}
 	var names []string
-	for _, o := range ref.Outputs {
+	for _, o := range outputs {
 		if slices.Contains(names, o.Name) {
 			fail("output %q is described twice", o.Name)
 		}
