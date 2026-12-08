@@ -1,6 +1,6 @@
 # Änderungen
 
-## v0.4.0 (unveröffentlicht)
+## v0.4.0 (2026-12-08)
 
 Für Runnel ab ADR 0032 (einheitliche Dateien und Namen, ab 1.0); gegen ältere Runnel-Versionen testet `runneltest`
 nicht mehr.
