@@ -32,14 +32,15 @@ var (
 	typePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`)
 )
 
-// Plugin is a Runnel plugin: its name and version as in plugin.yaml, and the actions and
+// Plugin is a Runnel plugin: its name and version as in <name>.plugin.yaml, and the actions and
 // connection types it offers. Create it with New, add actions with AddAction and connection
 // types with AddConnectionType, then call Main.
 type Plugin struct {
-	// Name and Version must match name and version in plugin.yaml.
+	// Name must match the file name <name>.plugin.yaml (and its folder), Version the
+	// version in the file.
 	Name    string
 	Version string
-	// Namespace is the namespace in plugin.yaml; all types of the plugin start with it.
+	// Namespace is the namespace in <name>.plugin.yaml; all types of the plugin start with it.
 	// New sets it to Name.
 	Namespace string
 	// Concurrency is how many requests the plugin handles at the same time (at least 1);
@@ -51,7 +52,7 @@ type Plugin struct {
 	connections []*connectionEntry
 }
 
-// New creates a plugin with the name and version from plugin.yaml; the namespace is the
+// New creates a plugin with the name and version of <name>.plugin.yaml; the namespace is the
 // name. It panics on an invalid name, which is a programming error.
 func New(name, version string) *Plugin {
 	if !namePattern.MatchString(name) {

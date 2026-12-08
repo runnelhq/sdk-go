@@ -1,9 +1,20 @@
 # Änderungen
 
-## Unveröffentlicht
+## v0.4.0 (unveröffentlicht)
 
-- Beispiel `hello`: `plugin.yaml` nennt mit `requires: ">=1.0"` die älteste Version von Runnel (S88); das README
-  erklärt das Feld. Am SDK selbst ändert sich nichts.
+Für Runnel ab ADR 0032 (einheitliche Dateien und Namen, ab 1.0); gegen ältere Runnel-Versionen testet `runneltest`
+nicht mehr.
+
+### Bruch
+
+- `runneltest.NewProject` erwartet die Datei des Plugins als `<name>.plugin.yaml` (z. B. `hello.plugin.yaml`) und nimmt
+  den Namen aus dem Dateinamen statt aus dem Feld `name`; im Projekt legt es sie als `plugins/<name>/<name>.plugin.yaml`
+  ab. Eine Datei `plugin.yaml` ist ein Fehler mit Hinweis. Die Signatur bleibt gleich.
+
+### Neu
+
+- Beispiel `hello`: `hello.plugin.yaml` ohne `name`, mit `requires: ">=1.0"` (S88); das README erklärt Dateiname und
+  `requires`. Die Tests des Beispiels legen Workflows und Pipelines ohne `name` an.
 - Test des Beispiels gegen Runnel: `core.generate-rows` mit `count` und `numberField` (umbenannt in Runnel R5b).
 
 ## v0.3.0 (2026-11-26)

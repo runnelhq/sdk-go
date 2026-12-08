@@ -11,7 +11,7 @@ import (
 	runnel "github.com/runnelhq/sdk-go"
 )
 
-// version must match version in plugin.yaml.
+// version must match version in hello.plugin.yaml.
 const version = "1.0.0"
 
 type greetConfig struct {

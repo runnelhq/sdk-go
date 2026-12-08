@@ -32,7 +32,7 @@ type greetConfig struct {
 }
 
 func main() {
-	p := runnel.New("hello", "1.0.0") // name und version wie in plugin.yaml
+	p := runnel.New("hello", "1.0.0") // Name wie die Datei hello.plugin.yaml, version wie darin
 	runnel.AddAction(p, runnel.Action[greetConfig]{
 		Type:        "hello.greet",
 		Label:       "Greet",
@@ -50,23 +50,35 @@ Das vollständige Beispiel mit Tests – Action und Transform `hello.greet` – 
 
 ```bash
 go build -o D:/flows/plugins/hello/bin/hello.exe ./examples/hello   # GOOS=windows für Windows
-cp examples/hello/plugin.yaml D:/flows/plugins/hello/
+cp examples/hello/hello.plugin.yaml D:/flows/plugins/hello/
 runnel plugins trust D:/flows
 runnel plugins D:/flows
 ```
 
-`plugin.yaml` des Beispiels nennt mit `requires` die älteste Version von Runnel, mit der das Plugin läuft:
+Die Datei des Plugins heißt `<name>.plugin.yaml` und liegt in einem Ordner gleichen Namens; der Name des Plugins ist der
+Dateiname, ein Feld `name` gibt es nicht ([ADR 0032](https://github.com/runnelhq/runnel/blob/main/docs/adr/0032-einheitliche-dateien-und-namen.md)).
+Wo der Ordner im Projekt liegt, ist frei, Vorschlag ist `plugins/<name>/`. Der Name in `runnel.New` muss zum
+Dateinamen passen, die Version zu `version` darin:
 
 ```yaml
-name: hello
+# plugins/hello/hello.plugin.yaml – Name hello (wie der Ordner)
+kind: Plugin
+apiVersion: runnel/v1
 version: 1.0.0              # wie in runnel.New
 requires: ">=1.0"           # älteste Version von Runnel
+namespace: hello
+executable:
+  windows: bin/hello.exe
+  linux: bin/hello
 ```
+
+`requires` nennt die älteste Version von Runnel, mit der das Plugin läuft.
 
 Eine ältere Version von Runnel lädt das Plugin nicht und meldet das an der Zeile (`plugin "hello" needs Runnel 1.0.0 or
 newer`), statt später an unbekannten Feldern oder Methoden zu scheitern. Erlaubt sind `">=MAJOR.MINOR"` und
 `">=MAJOR.MINOR.PATCH"` in Anführungszeichen; ein Release Candidate zählt als seine Version, ein Build von Runnel ohne
-Version (`dev`) warnt nur. Das Feld kennt Runnel ab S88 (1.0); ältere Versionen lehnen es als unbekanntes Feld ab.
+Version (`dev`) warnt nur. Runnel vor 1.0 kennt weder das Feld noch den Dateinamen `<name>.plugin.yaml` (bis dahin
+`plugin.yaml` mit `name`).
 Höher setzen, sobald das Plugin etwas braucht, das erst eine neuere Version von Runnel kann. Details:
 [PLUGINS.md](https://github.com/runnelhq/runnel/blob/main/docs/dev/PLUGINS.md).
 
@@ -272,6 +284,9 @@ func TestGreet(t *testing.T) {
 
 Gegen ein echtes Runnel testet `runneltest.NewProject`: Es baut das Plugin in ein temporäres Projekt, gibt es mit
 `runnel plugins trust --yes` frei (Freigaben ebenfalls im temporären Ordner) und startet Workflows mit `runnel run`.
+Es bekommt den Pfad der Datei des Plugins, z. B. `runneltest.NewProject(t, ".", "hello.plugin.yaml")`, und legt sie unter
+`plugins/<name>/` ab. Workflows, Pipelines und Connections, die ein Test mit `WriteFile` anlegt, folgen den Regeln von
+Runnel: Name aus dem Dateinamen (`dir.connection.yaml`, `check.workflow.yaml`), kein Feld `name`, Verweise über Namen.
 Solche Tests laufen nur, wenn `RUNNEL_BIN` auf das Programm zeigt:
 
 ```bash

@@ -26,11 +26,14 @@ type Project struct {
 	Dir string
 }
 
-var pluginName = regexp.MustCompile(`(?m)^name:\s*([a-z][a-z0-9-]*)\s*$`)
+// pluginFile is the name of a plugin file, <name>.plugin.yaml (ADR 0032 of Runnel): the
+// name of the plugin is the file name without the ending.
+var pluginFile = regexp.MustCompile(`^([a-z][a-z0-9-]*)\.plugin\.yaml$`)
 
 // NewProject creates a project in a temporary folder for tests against Runnel: it builds
 // the Go package pkg (e.g. ".") into plugins/<name>/bin/<name>[.exe], copies pluginYAML
-// (the plugin.yaml of the plugin, whose executable must point there) next to it and trusts
+// (the file <name>.plugin.yaml of the plugin, whose executable must point there) next to
+// it and trusts
 // the plugin with "runnel plugins trust --yes". The trust file lies in the temporary folder
 // too, so the test does not touch the trusts of the user.
 //
@@ -45,11 +48,11 @@ func NewProject(t testing.TB, pkg, pluginYAML string) *Project {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := pluginName.FindSubmatch(yaml)
+	m := pluginFile.FindStringSubmatch(filepath.Base(pluginYAML))
 	if m == nil {
-		t.Fatalf("%s: no name", pluginYAML)
+		t.Fatalf("%s: the plugin file must be named <name>.plugin.yaml, e.g. hello.plugin.yaml (the name of the plugin comes from it)", pluginYAML)
 	}
-	name := string(m[1])
+	name := m[1]
 	root := t.TempDir()
 	p := &Project{t: t, runnel: bin, Dir: filepath.Join(root, "project")}
 	config := filepath.Join(root, "config")
@@ -72,7 +75,7 @@ func NewProject(t testing.TB, pkg, pluginYAML string) *Project {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build %s: %v\n%s", pkg, err, out)
 	}
-	p.WriteFile(filepath.Join("plugins", name, "plugin.yaml"), string(yaml))
+	p.WriteFile(filepath.Join("plugins", name, name+".plugin.yaml"), string(yaml))
 	p.WriteFile("project.yaml", "kind: Project\napiVersion: runnel/v1\nname: plugin-test\n")
 	if out, code := p.Runnel("plugins", "trust", p.Dir, "--yes"); code != 0 {
 		t.Fatalf("runnel plugins trust: exit %d\n%s", code, out)

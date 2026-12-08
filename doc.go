@@ -9,7 +9,7 @@
 //	}
 //
 //	func main() {
-//		p := runnel.New("iban", "1.0.0") // name and version as in plugin.yaml
+//		p := runnel.New("iban", "1.0.0") // name as in iban.plugin.yaml, version as in the file
 //		runnel.AddAction(p, runnel.Action[checkConfig]{
 //			Type: "iban.check", Label: "Check IBAN", Description: "Checks an IBAN",
 //			Run: func(ctx context.Context, call *runnel.Call, c checkConfig) (any, error) {
