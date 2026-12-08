@@ -1,6 +1,5 @@
 kind: Plugin
 apiVersion: runnel/v1
-name: hello
 version: 1.0.0
 requires: ">=1.0"            # oldest Runnel the plugin works with
 description: Example plugin of the Go SDK

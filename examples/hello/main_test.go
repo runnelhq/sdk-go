@@ -49,22 +49,21 @@ func TestReference(t *testing.T) {
 }
 
 func TestVersionMatchesPluginYAML(t *testing.T) {
-	data, err := os.ReadFile("plugin.yaml")
+	data, err := os.ReadFile("hello.plugin.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := regexp.MustCompile(`(?m)^version:\s*(\S+)`).FindSubmatch(data)
 	if m == nil || string(m[1]) != version {
-		t.Errorf("plugin.yaml has version %q, the program %q", m, version)
+		t.Errorf("hello.plugin.yaml has version %q, the program %q", m, version)
 	}
 }
 
 // TestWithRunnel runs the plugin in a workflow of Runnel (needs RUNNEL_BIN).
 func TestWithRunnel(t *testing.T) {
-	p := runneltest.NewProject(t, ".", "plugin.yaml")
+	p := runneltest.NewProject(t, ".", "hello.plugin.yaml")
 	p.WriteFile("workflows/greet.workflow.yaml", `kind: Workflow
 apiVersion: runnel/v1
-name: greet
 outputs:
   - name: MESSAGE
     value: "{{ results.greet.output.message }}"
@@ -90,7 +89,6 @@ links:
 	// The transform in a pipeline: 2,000 records through the plugin and its error link.
 	p.WriteFile("pipelines/greet.pipeline.yaml", `kind: Pipeline
 apiVersion: runnel/v1
-name: greet
 transforms:
   - id: rows
     type: core.generate-rows
