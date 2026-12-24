@@ -168,6 +168,9 @@ func (s *server) sendRaw(data []byte) {
 func (s *server) reply(id json.RawMessage, result any) {
 	data, err := encode(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 	if err != nil {
+		if _, ok := errors.AsType[*json.UnsupportedValueError](err); ok {
+			err = errors.New("a number is NaN or infinite, which Runnel cannot take; check the calculation it comes from, e.g. a division by zero")
+		}
 		s.fail(id, CodeActionFailed, fmt.Sprintf("the plugin cannot encode its result: %v", err))
 		return
 	}

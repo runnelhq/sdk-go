@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -103,6 +104,10 @@ type Transform[C any] struct {
 	RecordErrors bool
 	// Parallel: the transform may run in several copies (copies: in the pipeline).
 	Parallel bool
+	// Inside tells Runnel that the transform works only on its configuration and the
+	// records of the run, like Action.Inside: tests of pipelines (runnel test) then run it
+	// without test data or a mock. Leave it false for inputs, outputs and lookups.
+	Inside bool
 	// Run processes one stream: it reads batches with Stream.Next until there are no more
 	// and writes records with Stream.Emit. An input (no incoming links) does not call Next
 	// and only emits. Returning ends the stream; an error fails the transform and the
@@ -194,6 +199,7 @@ type transformDescriptor struct {
 	Parallel     bool          `json:"parallel,omitempty"`
 	Init         bool          `json:"init,omitempty"`
 	DetectFields bool          `json:"detectFields,omitempty"`
+	External     *bool         `json:"external,omitempty"` // see actionDescriptor
 	Reference
 }
 
@@ -223,7 +229,8 @@ func AddTransform[C any](p *Plugin, t Transform[C]) {
 	}
 	e := &transformEntry{
 		descriptor: transformDescriptor{Type: t.Type, Kind: "transform", Category: t.Category, Label: t.Label, Description: t.Description,
-			Schema: s, Example: t.Example, RecordErrors: t.RecordErrors, Parallel: t.Parallel, Init: t.Init != nil, DetectFields: t.DetectFields != nil, Reference: t.Reference},
+			Schema: s, Example: t.Example, RecordErrors: t.RecordErrors, Parallel: t.Parallel, Init: t.Init != nil, DetectFields: t.DetectFields != nil,
+			External: external(t.Inside), Reference: t.Reference},
 		run: func(ctx context.Context, st *Stream, raw json.RawMessage) error {
 			var config C
 			if err := decode(raw, s, &config); err != nil {
@@ -415,7 +422,7 @@ func (s *Stream) Emit(ctx context.Context, to string, fields Fields, rows [][]an
 	}
 	data, err := encode(emitMessage{JSONRPC: "2.0", Method: "transform.emit", Params: emitParams{Stream: s.id, To: to, Fields: fields, Rows: rows}})
 	if err != nil {
-		return fmt.Errorf("cannot encode the records for %q: %w", to, err)
+		return explainEncode(to, fields, rows, err)
 	}
 	if !fits(data) {
 		if len(rows) == 1 {
@@ -432,6 +439,44 @@ func (s *Stream) Emit(ctx context.Context, to string, fields Fields, rows [][]an
 	}
 	s.srv.sendRaw(data)
 	return nil
+}
+
+// explainEncode makes the error of records that cannot be encoded readable: a number that
+// is NaN or infinite (JSON has none) names its record and field. It runs only after
+// encoding failed, so it costs nothing on the way of the records.
+func explainEncode(to string, fields Fields, rows [][]any, err error) error {
+	for i, row := range rows {
+		for k, v := range row {
+			if finite(v) {
+				continue
+			}
+			name := ""
+			if k < len(fields) {
+				name = fields[k].Name
+			}
+			return fmt.Errorf("record %d for %q, field %q: the value is NaN or infinite, which Runnel cannot take; check the calculation it comes from (e.g. a division by zero) or send the record to ToError with ErrorRow", i+1, to, name)
+		}
+	}
+	return fmt.Errorf("cannot encode the records for %q: %w", to, err)
+}
+
+// finite reports whether v has no number that is NaN or infinite, also in lists and maps.
+func finite(v any) bool {
+	switch v := v.(type) {
+	case float64:
+		return !math.IsNaN(v) && !math.IsInf(v, 0)
+	case float32:
+		return finite(float64(v))
+	case []any:
+		return !slices.ContainsFunc(v, func(x any) bool { return !finite(x) })
+	case map[string]any:
+		for _, x := range v {
+			if !finite(x) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type emitMessage struct {

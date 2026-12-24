@@ -145,6 +145,25 @@ Er verlangt `Errors` für jeden Baustein und `Records` für jeden Transform und 
 `<…>` gegen das Schema. Ob eine Action mit Ergebnis `Outputs` beschreibt, kann er nicht wissen. Runnel vor E15b ignoriert
 die Schlüssel.
 
+## Tests von Workflows: `Inside`
+
+`runnel test` (ADR 0033 von Runnel) führt Workflows und Pipelines mit festen Eingaben aus und darf dabei nichts nach
+außen bewirken. Ein Typ eines Plugins gilt deshalb als „nach außen“: Ein Test muss ihn durch einen Mock ersetzen oder
+mit `allowExternal` ausdrücklich freigeben. Arbeitet ein Baustein nur mit seiner Konfiguration und den Daten des Laufs
+(rechnen, prüfen, umformen), sagt `Inside: true` das Runnel; Tests führen ihn dann ohne Mock aus:
+
+```go
+runnel.AddAction(p, runnel.Action[checkConfig]{
+	Type: "iban.check", Label: "Check IBAN", Description: "Checks an IBAN",
+	Inside: true, // reads and changes nothing outside the run
+	Run: …,
+})
+```
+
+`describe` meldet dann `"external": false`; ohne `Inside` fehlt das Feld. Wer Dateien, Netzwerk, Datenbanken oder
+Programme anfasst, lässt `Inside` weg. Für Transforms gilt dasselbe (`Transform.Inside`). Runnel vor ADR 0033
+ignoriert das Feld.
+
 ## Konfiguration als Struct
 
 Das JSON Schema der Konfiguration (`ConfigSchema`, `ConfigSchemaFor`) entsteht aus den Tags – genau wie bei den eingebauten Actions von Runnel (ADR 0014).
@@ -265,6 +284,9 @@ etwa 360.000 Records/s; `make bench` misst den Strom ohne Runnel.
 - **Fehler:** Ein `error` aus `Run` wird zur Meldung der Action (`-32000`); ein `panic` ebenso, das Plugin läuft weiter.
   Unbekannte Methoden: `-32601`. Eine Antwort über 16 MiB (z. B. ein sehr großes `output`) wird zur Fehlermeldung der
   Action, statt das Plugin zu beenden; eingehende Nachrichten über 16 MiB beenden es.
+  Zahlen, die NaN oder unendlich sind, kennt JSON nicht: Im Ergebnis einer Action werden sie zur Fehlermeldung der
+  Action, in `Emit` zu einem Fehler mit Datensatz und Feld (z. B. nach einer Division durch null). Solche Datensätze
+  schickt man besser mit `ErrorRow` auf `ToError`.
 - **Log:** `call.Log.Debug/Info/Warn/Error` schreibt Zeilen mit Stufe auf stderr; Runnel zeigt sie im Log des Laufs.
 - **stdout:** gehört allein dem Protokoll. `Main` leitet `os.Stdout` auf stderr um, sodass `fmt.Println` oder das Log
   einer Bibliothek nur im Log landen, statt das Protokoll zu zerstören. Code, der direkt auf den Dateideskriptor 1
