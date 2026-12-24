@@ -7,6 +7,10 @@
 - Ein Batch, den Runnel nach `transform.end` schickt, ging still verloren, und ein doppeltes `transform.end` ließ den
   Strom hängen. Beides beendet den Strom jetzt mit einer Fehlermeldung, wie zu viele Batches ohne `$/ack`. Runnel
   selbst hält sich an das Protokoll; betroffen wären nur fehlerhafte Hosts.
+- `runneltest`: Die Prüfung „more transform.emit than credits“ in `RunTransform` schlug nie an (der Zähler sank sofort
+  wieder); sie zählt jetzt Emits gegen die zurückgegebenen Kredite. Endet das Plugin, meldet der Client „the plugin
+  ended“, statt beim nächsten Schreiben zu hängen. Gibt ein Plugin keine Kredite für Batches, meldet `RunTransform` das
+  („grants no credits“), statt nur nach der Zeitgrenze kein `transform.closed` zu melden.
 
 ## v0.5.0 (2026-12-24)
 

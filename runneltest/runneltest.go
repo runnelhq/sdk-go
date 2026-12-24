@@ -27,6 +27,9 @@ import (
 	runnel "github.com/runnelhq/sdk-go"
 )
 
+// errEnded is the error of a call after the plugin ended.
+var errEnded = errors.New("the plugin ended")
+
 // Timeout is how long the client waits for an answer.
 var Timeout = 10 * time.Second
 
@@ -83,12 +86,23 @@ type Context struct {
 // the test it sends shutdown, closes stdin and waits until the plugin ended.
 func Start(t testing.TB, p *runnel.Plugin) *Client {
 	t.Helper()
+	return start(t, p.Serve)
+}
+
+// serveFunc serves a plugin over in, out and log, like runnel.Plugin.Serve; tests of this
+// package pass a plugin that breaks the protocol on purpose.
+type serveFunc func(ctx context.Context, in io.Reader, out, log io.Writer) error
+
+func start(t testing.TB, serve serveFunc) *Client {
+	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	logR, logW := io.Pipe()
 	c := &Client{t: t, in: inW, waiting: map[int]chan response{}, streams: map[int64]*clientStream{}, ended: make(chan struct{})}
 	go func() {
-		err := p.Serve(context.Background(), inR, outW, logW)
+		err := serve(context.Background(), inR, outW, logW)
+		// Nobody reads stdin any more: writes of the client fail instead of blocking.
+		_ = inR.CloseWithError(errEnded)
 		c.mu.Lock()
 		c.err = err
 		c.mu.Unlock()
@@ -192,7 +206,7 @@ func (c *Client) CallContext(ctx context.Context, method string, params any) (js
 				return nil, err
 			}
 		case <-c.ended:
-			return nil, errors.New("the plugin ended")
+			return nil, errEnded
 		case <-timeout.C:
 			return nil, fmt.Errorf("no answer to %s within %s", method, Timeout)
 		}

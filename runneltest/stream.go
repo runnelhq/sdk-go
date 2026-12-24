@@ -50,9 +50,11 @@ func (r StreamResult) Records(to string) []map[string]any {
 }
 
 type clientStream struct {
-	window  chan struct{} // credits for batches, from $/ack of the plugin
-	emits   chan emitMsg
-	pending int // emits not acknowledged yet
+	window chan struct{} // credits for batches, from $/ack of the plugin
+	emits  chan emitMsg
+	// received counts transform.emit, acked the credits returned with $/ack (both under
+	// Client.mu): a plugin may send at most EmitWindow emits more than acknowledged.
+	received, acked int
 }
 
 type emitMsg struct {
@@ -88,6 +90,13 @@ func (c *Client) streamNotification(method string, params json.RawMessage) {
 			st.window <- struct{}{}
 		}
 	case "transform.emit":
+		c.mu.Lock()
+		st.received++
+		over := st.received > EmitWindow+st.acked
+		c.mu.Unlock()
+		if over {
+			c.t.Errorf("stream %d: more transform.emit than credits", p.Stream)
+		}
 		m := emitMsg{e: Emitted{To: p.To, Rows: p.Rows}}
 		if p.Fields != nil {
 			m.e.Fields, m.fields = *p.Fields, true
@@ -127,8 +136,9 @@ func (c *Client) RunTransform(typ string, config any, batches ...runnel.Batch) (
 	go func() { sendErr <- c.sendBatches(id, st, batches) }()
 	var res StreamResult
 	var fields runnel.Fields
-	timeout := time.NewTimer(Timeout)
-	defer timeout.Stop()
+	// The limit for transform.closed starts once all batches are sent; until then
+	// sendBatches waits for each credit with its own limit.
+	var timeout <-chan time.Time
 	for {
 		select {
 		case m := <-st.emits:
@@ -148,9 +158,12 @@ func (c *Client) RunTransform(typ string, config any, batches ...runnel.Batch) (
 			if err != nil {
 				return res, err
 			}
+			timer := time.NewTimer(Timeout)
+			defer timer.Stop()
+			timeout = timer.C
 		case <-c.ended:
-			return res, errors.New("the plugin ended")
-		case <-timeout.C:
+			return res, errEnded
+		case <-timeout:
 			return res, fmt.Errorf("stream %d: no transform.closed within %s", id, Timeout)
 		}
 	}
@@ -195,16 +208,15 @@ func (c *Client) sendBatches(id int64, st *clientStream, batches []runnel.Batch)
 	return c.write(map[string]any{"jsonrpc": "2.0", "method": "transform.end", "params": map[string]any{"stream": id}})
 }
 
-// takeEmit checks an emit against the credits and the fields and acknowledges it.
+// takeEmit checks the fields of an emit and acknowledges it; the credits are checked when
+// the emit arrives (streamNotification).
 func (c *Client) takeEmit(id int64, st *clientStream, m emitMsg) error {
-	st.pending++
-	if st.pending > EmitWindow {
-		c.t.Errorf("stream %d: more transform.emit than credits", id)
-	}
 	if m.e.Fields == nil {
 		c.t.Errorf("stream %d: transform.emit without fields", id)
 	}
-	st.pending--
+	c.mu.Lock()
+	st.acked++ // before the ack: an emit may follow at once
+	c.mu.Unlock()
 	return c.write(map[string]any{"jsonrpc": "2.0", "method": "$/ack", "params": map[string]any{"stream": id, "batches": 1}})
 }
 
