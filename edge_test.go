@@ -63,6 +63,13 @@ func newEdge(limit *atomic.Int64) *runnel.Plugin {
 			return s.Emit(ctx, runnel.ToMain, fields, rows)
 		},
 	})
+	runnel.AddTransform(p, runnel.Transform[struct{}]{
+		Type: "edge.stall", Label: "Stall", Description: "Reads nothing until the stream ends",
+		Run: func(ctx context.Context, _ *runnel.Stream, _ struct{}) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
 	runnel.AddConnectionType(p, runnel.ConnectionType[demoConn]{
 		Type: "edge", Label: "Edge", Description: "A service",
 		Test: func(context.Context, demoConn) (runnel.TestResult, error) { return runnel.TestResult{OK: true}, nil },
@@ -210,6 +217,32 @@ func TestEmitWaitingWhenStreamBreaks(t *testing.T) {
 		t.Errorf("closed with %q", msg)
 	}
 	c.close()
+}
+
+// Nothing may follow transform.end: a second end or a batch after it ends the stream with
+// an error instead of losing the batch silently, also when the buffer is full.
+func TestStreamAfterEnd(t *testing.T) {
+	batch := `{"jsonrpc":"2.0","method":"transform.batch","params":{"stream":1,"fields":[],"rows":[[]]}}`
+	end := `{"jsonrpc":"2.0","method":"transform.end","params":{"stream":1}}`
+	full := strings.Repeat(batch+"\n", runnel.StreamWindow)
+	for name, tc := range map[string]struct{ lines, want string }{
+		"end twice":                  {end + "\n" + end, "transform.end arrived twice from Runnel"},
+		"end twice with full buffer": {full + end + "\n" + end, "transform.end arrived twice from Runnel"},
+		"batch after end":            {end + "\n" + batch, "transform.batch arrived from Runnel after transform.end; its records cannot be processed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := servePipe(t, newEdge(new(atomic.Int64)))
+			c.write(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}`)
+			c.readID(1)
+			c.write(`{"jsonrpc":"2.0","id":2,"method":"transform.open","params":{"stream":1,"type":"edge.stall","config":{},"emitWindow":4}}`)
+			c.readID(2)
+			c.write(tc.lines)
+			if msg := closedError(c.readMethod("transform.closed")); msg != tc.want {
+				t.Errorf("closed with %q, want %q", msg, tc.want)
+			}
+			c.close()
+		})
+	}
 }
 
 func TestEmitErrors(t *testing.T) {

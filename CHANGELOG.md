@@ -1,6 +1,14 @@
 # Änderungen
 
-## Unveröffentlicht (v0.5.0)
+## Unveröffentlicht
+
+### Behoben
+
+- Ein Batch, den Runnel nach `transform.end` schickt, ging still verloren, und ein doppeltes `transform.end` ließ den
+  Strom hängen. Beides beendet den Strom jetzt mit einer Fehlermeldung, wie zu viele Batches ohne `$/ack`. Runnel
+  selbst hält sich an das Protokoll; betroffen wären nur fehlerhafte Hosts.
+
+## v0.5.0 (2026-12-24)
 
 ### Neu
 
