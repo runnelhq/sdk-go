@@ -274,6 +274,12 @@ func TestDefinitionMistakesPanic(t *testing.T) {
 		"category": func(p *runnel.Plugin) {
 			runnel.AddAction(p, runnel.Action[struct{}]{Type: "demo.x", Category: "misc", Label: "x", Description: "x", Run: run})
 		},
+		"invalid type": func(p *runnel.Plugin) {
+			runnel.AddAction(p, runnel.Action[struct{}]{Type: "demo", Label: "x", Description: "x", Run: run})
+		},
+		"no label": func(p *runnel.Plugin) {
+			runnel.AddAction(p, runnel.Action[struct{}]{Type: "demo.x", Description: "x", Run: run})
+		},
 		"no run": func(p *runnel.Plugin) {
 			runnel.AddAction(p, runnel.Action[struct{}]{Type: "demo.x", Label: "x", Description: "x"})
 		},

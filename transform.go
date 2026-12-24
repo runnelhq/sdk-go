@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -282,6 +283,7 @@ type Stream struct {
 	more     chan struct{} // signalled when credits grow
 	inFields Fields        // fields of the last batch
 	broken   error         // set when Runnel did not keep to the protocol; ends the stream
+	ended    bool          // transform.end arrived
 	cancel   context.CancelFunc
 }
 
@@ -294,6 +296,22 @@ func (s *Stream) fail(err error) {
 	}
 	s.mu.Unlock()
 	s.cancel()
+}
+
+// receive notes a batch or, with end, the end of the stream. Nothing may follow the end
+// (ADR 0019): a second end or a batch after it is an error of the host, which ends the
+// stream instead of losing the batch silently.
+func (s *Stream) receive(end bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.ended && end:
+		return errors.New("transform.end arrived twice from Runnel")
+	case s.ended:
+		return errors.New("transform.batch arrived from Runnel after transform.end; its records cannot be processed")
+	}
+	s.ended = end
+	return nil
 }
 
 func (s *Stream) brokenErr() error {
@@ -588,8 +606,9 @@ func (srv *server) openStream(ctx context.Context, m message) {
 }
 
 // streamMessage handles transform.batch, transform.end and $/ack of a stream. It never
-// blocks: Runnel sends at most StreamWindow batches ahead, so the buffer has room; more
-// is an error of the host, which ends the stream with an error.
+// blocks: Runnel sends at most StreamWindow batches ahead and one end, so the buffer has
+// room; more, a second end or a batch after the end is an error of the host, which ends
+// the stream with an error.
 func (srv *server) streamMessage(m message) {
 	var p struct {
 		Stream  int64 `json:"stream"`
@@ -617,17 +636,18 @@ func (srv *server) streamMessage(m message) {
 		if st.brokenErr() != nil {
 			return
 		}
+		if err := st.receive(item == nil); err != nil {
+			st.fail(err)
+			return
+		}
 		if item != nil && len(st.batches) >= StreamWindow {
 			// Dropping the batch would lose records; the stream fails instead.
 			st.fail(fmt.Errorf("more than %d batches arrived from Runnel without waiting for $/ack; the records cannot be processed completely", StreamWindow))
 			return
 		}
-		select {
-		case st.batches <- item:
-		default:
-			// Dropping the batch would lose records; the stream fails instead.
-			st.fail(fmt.Errorf("more than %d batches arrived from Runnel without waiting for $/ack; the records cannot be processed completely", StreamWindow))
-		}
+		// Never blocks: the buffer holds StreamWindow batches and the end, and nothing is
+		// taken after the end (Next only puts the end back after taking it).
+		st.batches <- item
 	}
 }
 
