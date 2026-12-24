@@ -74,7 +74,7 @@ actions:
     type: hello.greet
     with:
       name: Runnel
-      shout: "${SHOUT}"
+      shout: "${SHOUT:-false}"
 links:
   - { from: start, to: greet }
 `)
@@ -84,6 +84,20 @@ links:
 	out, code := p.Run("workflows/greet.workflow.yaml", "SHOUT=true")
 	if code != 0 || !strings.Contains(out, `output MESSAGE = "HELLO, RUNNEL!"`) || !strings.Contains(out, "hello: greeting Runnel") {
 		t.Fatalf("run: exit %d\n%s", code, out)
+	}
+
+	// A test of the workflow (runnel test, ADR 0033 of Runnel): hello.greet is Inside, so
+	// it runs without a mock; a type that does not say so would need one.
+	p.WriteFile("tests/greet.test.yaml", `kind: Test
+apiVersion: runnel/v1
+workflow: greet
+expect:
+  status: success
+  outputs:
+    MESSAGE: "Hello, Runnel!"
+`)
+	if out, code := p.Runnel("test", "."); code != 0 || !strings.Contains(out, "greet") {
+		t.Fatalf("runnel test: exit %d\n%s", code, out)
 	}
 
 	// The transform in a pipeline: 2,000 records through the plugin and its error link.

@@ -1,5 +1,17 @@
 # Änderungen
 
+## Unveröffentlicht (v0.5.0)
+
+### Neu
+
+- `Inside` in `Action` und `Transform`: Ein Baustein, der nur mit seiner Konfiguration und den Daten des Laufs
+  arbeitet, meldet in `describe` `"external": false` (ADR 0033 von Runnel). `runnel test` führt ihn dann ohne Mock aus;
+  ohne `Inside` gilt er weiter als „nach außen“. Das Beispiel `hello` setzt es für beide Typen, sein Test gegen Runnel
+  prüft es mit `runnel test`.
+- Zahlen, die NaN oder unendlich sind (z. B. nach einer Division durch null), ergeben verständliche Fehler: in `Emit`
+  mit Nummer des Datensatzes und Feld, im Ergebnis einer Action mit Hinweis auf die Rechnung statt
+  `json: unsupported value`.
+
 ## v0.4.0 (2026-12-08)
 
 Für Runnel ab ADR 0032 (einheitliche Dateien und Namen, ab 1.0); gegen ältere Runnel-Versionen testet `runneltest`

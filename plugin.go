@@ -93,6 +93,12 @@ type Action[C any] struct {
 	// limits, for the catalog of a project and the help in the editor (Records is for
 	// transforms only). runneltest.CheckReference checks the texts.
 	Reference
+	// Inside tells Runnel that the action works only on its configuration and the data of
+	// the run: it reads and changes nothing outside (no files, network, databases,
+	// programs). Tests of workflows (runnel test, ADR 0033 of
+	// Runnel) then run it without a mock. Leave it false otherwise: a type that does not
+	// say counts as acting outside, and a test must replace it or allow it.
+	Inside bool
 	// Run executes the action with the configuration that Runnel checked and resolved
 	// (variables, expressions, connections). Its result is result.output in the workflow
 	// (text, number, list, map or struct). An error fails the action with its message.
@@ -147,7 +153,20 @@ type actionDescriptor struct {
 	Description string        `json:"description"`
 	Schema      *ConfigSchema `json:"schema"`
 	Example     string        `json:"example,omitempty"`
+	// External is false for types that are Inside and absent otherwise (absent counts as
+	// true in Runnel).
+	External *bool `json:"external,omitempty"`
 	Reference
+}
+
+// external returns the value of "external" in describe: false for a type that is inside
+// the run, nil (absent, acting outside) for all others.
+func external(inside bool) *bool {
+	if !inside {
+		return nil
+	}
+	f := false
+	return &f
 }
 
 // Reference documents what an action or a transform gives, when it fails and its limits,
@@ -247,7 +266,7 @@ func AddAction[C any](p *Plugin, a Action[C]) {
 		panic(fmt.Sprintf("runnel: action %q: %v", a.Type, err))
 	}
 	p.actions = append(p.actions, &actionEntry{
-		descriptor: actionDescriptor{Type: a.Type, Kind: "action", Category: a.Category, Label: a.Label, Description: a.Description, Schema: s, Example: a.Example, Reference: a.Reference},
+		descriptor: actionDescriptor{Type: a.Type, Kind: "action", Category: a.Category, Label: a.Label, Description: a.Description, Schema: s, Example: a.Example, External: external(a.Inside), Reference: a.Reference},
 		run: func(ctx context.Context, call *Call, raw json.RawMessage) (any, error) {
 			var config C
 			if err := decode(raw, s, &config); err != nil {

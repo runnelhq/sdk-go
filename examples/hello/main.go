@@ -32,6 +32,9 @@ func newPlugin() *runnel.Plugin {
 		Label:       "Greet",
 		Description: "Returns a greeting for a name",
 		Example:     "type: hello.greet\nwith:\n  name: World\n",
+		// Inside: the greeting needs nothing outside the run, so tests of workflows
+		// (runnel test) run it without a mock.
+		Inside: true,
 		Reference: runnel.Reference{
 			Outputs: []runnel.OutputField{
 				{Name: "output.message", Type: "string", Description: "The greeting, e.g. Hello, World!"},
@@ -67,6 +70,7 @@ func newPlugin() *runnel.Plugin {
 		},
 		RecordErrors: true,
 		Parallel:     true,
+		Inside:       true,
 		Run:          greetRecords,
 		Init:         initGreet,
 	})
