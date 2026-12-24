@@ -327,6 +327,8 @@ make runnel-test RUNNEL_BIN=../runnel/bin/runnel
 | Keine Abhängigkeiten | `make deps` |
 | Schwachstellen (auch wöchentlich in der CI) | `go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...` |
 | Benchmark (Strom eines Transforms) | `make bench` |
+| Testabdeckung | `make cover` → `bin/cover.html` (auch über Paketgrenzen; ohne `RUNNEL_BIN` fehlen die Tests gegen Runnel) |
+| Schwachstellen | `make vulncheck` (govulncheck v1.9.0 wie in der CI; Go-Version aus `go.mod`) |
 | Tests gegen Runnel (in der CI unter Linux und Windows) | `make runnel-test RUNNEL_BIN=…` |
 
 Versionen nach SemVer mit Tags (`v0.1.0`, Go-Module kommen direkt aus dem Tag, ein Release-Workflow ist nicht nötig); bis `v1.0.0` kann sich die Go-API noch ändern, das Protokoll nicht.
