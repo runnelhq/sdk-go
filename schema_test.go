@@ -74,6 +74,22 @@ func TestSchemaForErrors(t *testing.T) {
 		"chan": struct {
 			X chan int `json:"x"`
 		}{},
+		"only syntax": struct {
+			X string `json:"x" schema:"only=y"`
+		}{},
+		"connection with format": struct {
+			X string `json:"x" schema:"connection=sql,format=runnel-text"`
+		}{},
+		"bad example": struct {
+			X int `json:"x" schema:"example=many"`
+		}{},
+		"recursive": node{},
+		"list of chan": struct {
+			X []chan int `json:"x"`
+		}{},
+		"map of chan": struct {
+			X map[string]chan int `json:"x"`
+		}{},
 	}
 	for name, config := range tests {
 		if _, err := ConfigSchemaFor(config); err == nil {
@@ -81,6 +97,25 @@ func TestSchemaForErrors(t *testing.T) {
 		} else if strings.Contains(err.Error(), "reflect") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+type node struct {
+	Next *node `json:"next"`
+}
+
+// Pointers are described like the values they point to, also embedded ones.
+func TestSchemaPointers(t *testing.T) {
+	s, err := ConfigSchemaFor(&struct {
+		*Embedded
+		P *int `json:"p"`
+	}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(s.Properties)
+	if want := `{"base":{"type":"string"},"p":{"type":"integer"}}`; string(got) != want {
+		t.Errorf("properties = %s, want %s", got, want)
 	}
 }
 
